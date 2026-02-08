@@ -1,7 +1,6 @@
 package adminlog
 
 import (
-	"errors"
 	"regexp"
 	"strconv"
 	"strings"
@@ -27,11 +26,144 @@ type Event struct {
 	PlayerHitPlayer *PlayerHitPlayerEvent
 }
 
-var eventRegexp = regexp.MustCompile(`^([0-9]+):([0-9]+):([0-9]+) \| (.*)$`)
+func (e *Event) ParseSubtype() error {
+	if e.ParseConnect() {
+		return nil
+	}
+
+	if e.ParseDisconnect() {
+		return nil
+	}
+
+	ok, err := e.ParsePositionUpdate()
+	if err != nil {
+		return err
+	}
+	if ok {
+		return nil
+	}
+
+	ok, err = e.ParsePlayerHitPlayer()
+	if err != nil {
+		return err
+	}
+	if ok {
+		return nil
+	}
+
+	return ErrSkipLine
+}
+
+type ConnectEvent struct {
+	Player Player
+}
+
+func (e *Event) ParseConnect() bool {
+	if matches := playerConnectedRegexp.FindStringSubmatch(e.Raw); matches != nil {
+		e.Type = Connect
+		e.Connect = &ConnectEvent{
+			Player: Player{
+				Name: matches[1],
+				ID:   matches[2],
+			},
+		}
+		return true
+	}
+	return false
+}
+
+type DisconnectEvent struct {
+	Player Player
+}
+
+func (e *Event) ParseDisconnect() bool {
+	if matches := playerDisconnectedRegexp.FindStringSubmatch(e.Raw); matches != nil {
+		e.Type = Disconnect
+		e.Disconnect = &DisconnectEvent{
+			Player: Player{
+				Name: matches[1],
+				ID:   matches[2],
+			},
+		}
+		return true
+	}
+	return false
+}
+
+type PositionUpdateEvent struct {
+	Player   Player
+	Position Position
+}
+
+func (e *Event) ParsePositionUpdate() (bool, error) {
+	if matches := playerPositionRegexp.FindStringSubmatch(e.Raw); matches != nil {
+		position, err := PositionFromParts(matches[3], matches[4], matches[5])
+		if err != nil {
+			return false, err
+		}
+		e.Type = PositionUpdate
+		e.PositionUpdate = &PositionUpdateEvent{
+			Player: Player{
+				Name: matches[1],
+				ID:   matches[2],
+			},
+			Position: *position,
+		}
+		return true, nil
+	}
+	return false, nil
+}
+
+type PlayerHitPlayerEvent struct {
+	Victim           Player
+	VictimPosition   Position
+	Dead             bool
+	Attacker         Player
+	AttackerPosition Position
+	Damage           float64
+}
+
+func (e *Event) ParsePlayerHitPlayer() (bool, error) {
+	if matches := playerHitPlayerRegexp.FindStringSubmatch(e.Raw); matches != nil {
+		victimPosition, err := PositionFromParts(matches[4], matches[5], matches[6])
+		if err != nil {
+			return false, err
+		}
+		attackerPosition, err := PositionFromParts(matches[9], matches[10], matches[11])
+		if err != nil {
+			return false, err
+		}
+		damage, err := strconv.ParseFloat(matches[12], 64)
+		if err != nil {
+			return false, err
+		}
+
+		e.Type = PlayerHitPlayer
+		e.PlayerHitPlayer = &PlayerHitPlayerEvent{
+			Victim: Player{
+				Name: matches[1],
+				ID:   matches[3],
+			},
+			VictimPosition: *victimPosition,
+			Dead:           matches[2] != "",
+			Attacker: Player{
+				Name: matches[7],
+				ID:   matches[8],
+			},
+			AttackerPosition: *attackerPosition,
+			Damage:           damage,
+		}
+		return true, nil
+	}
+	return false, nil
+}
 
 var (
-	ErrInvalidLogLine = errors.New("invalid log line") // log line could not be parsed
-	ErrSkipLine       = errors.New("skip line")        // no event for this type of log line
+	eventRegexp              = regexp.MustCompile(`^([0-9]+):([0-9]+):([0-9]+) \| (.*)$`)
+	playerConnectedRegexp    = regexp.MustCompile(`Player "(.*)"\(id=([-_A-Za-z0-9=]*)\) is connected$`)
+	playerDisconnectedRegexp = regexp.MustCompile(`Player "(.*)"\(id=([-_A-Za-z0-9=]*)\) has been disconnected$`)
+	playerPositionRegexp     = regexp.MustCompile(`Player "(.*)" \(id=([-_A-Za-z0-9=]*) pos=<([0-9]+\.[0-9]+), ([0-9]+\.[0-9]+), ([0-9]+\.[0-9]+)>\)$`)
+	playerHitPlayerRegexp    = regexp.MustCompile(`Player "(.*?)" (\(DEAD\) )?\(id=([-_A-Za-z0-9=]*) pos=<([0-9]+\.[0-9]+), ([0-9]+\.[0-9]+), ([0-9]+\.[0-9]+)>\).*hit by Player "(.*?)" \(id=([-_A-Za-z0-9=]*) pos=<([0-9]+\.[0-9]+), ([0-9]+\.[0-9]+), ([0-9]+\.[0-9]+)>\).* for ([0-9]+\.[0-9]+) damage`)
 )
 
 func ParseLogLine(line string) (*Event, error) {
@@ -58,64 +190,9 @@ func ParseLogLine(line string) (*Event, error) {
 		Raw:  matches[4],
 	}
 
-	if matches = playerConnectedRegexp.FindStringSubmatch(event.Raw); matches != nil {
-		event.Type = Connect
-		event.Connect = &ConnectEvent{
-			Player: Player{
-				Name: matches[1],
-				ID:   matches[2],
-			},
-		}
-	} else if matches = playerDisconnectedRegexp.FindStringSubmatch(event.Raw); matches != nil {
-		event.Type = Disconnect
-		event.Disconnect = &DisconnectEvent{
-			Player: Player{
-				Name: matches[1],
-				ID:   matches[2],
-			},
-		}
-	} else if matches = playerPositionRegexp.FindStringSubmatch(event.Raw); matches != nil {
-		position, err := PositionFromParts(matches[3], matches[4], matches[5])
-		if err != nil {
-			return nil, err
-		}
-		event.Type = PositionUpdate
-		event.PositionUpdate = &PositionUpdateEvent{
-			Player: Player{
-				Name: matches[1],
-				ID:   matches[2],
-			},
-			Position: *position,
-		}
-	} else if matches = playerHitPlayerRegexp.FindStringSubmatch(event.Raw); matches != nil {
-		victimPosition, err := PositionFromParts(matches[4], matches[5], matches[6])
-		if err != nil {
-			return nil, err
-		}
-		attackerPosition, err := PositionFromParts(matches[9], matches[10], matches[11])
-		if err != nil {
-			return nil, err
-		}
-		damage, err := strconv.ParseFloat(matches[12], 64)
-		if err != nil {
-			return nil, err
-		}
-
-		event.Type = PlayerHitPlayer
-		event.PlayerHitPlayer = &PlayerHitPlayerEvent{
-			Victim: Player{
-				Name: matches[1],
-				ID:   matches[3],
-			},
-			VictimPosition: *victimPosition,
-			Dead:           matches[2] == "DEAD",
-			Attacker: Player{
-				Name: matches[7],
-				ID:   matches[8],
-			},
-			AttackerPosition: *attackerPosition,
-			Damage:           damage,
-		}
+	err = event.ParseSubtype()
+	if err != nil {
+		return nil, err
 	}
 
 	return event, nil
