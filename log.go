@@ -8,7 +8,7 @@ import (
 )
 
 type Log struct {
-	Events []*Event
+	Events []*Event `json:"events"`
 }
 
 func New(in io.Reader) (*Log, error) {

@@ -1,6 +1,7 @@
 package adminlog_test
 
 import (
+	"encoding/json"
 	"testing"
 
 	"github.com/jmhobbs/go-adminlog"
@@ -135,4 +136,102 @@ func Test_ParseLogLine_PlayerHitPlayer(t *testing.T) {
 		*event.PlayerHitPlayer,
 	)
 	assert.Equal(t, adminlog.Time{Hour: 16, Minute: 44, Second: 37, Seq: 0}, event.Time)
+}
+
+func Test_EventType_UnmarshalJSON(t *testing.T) {
+	t.Run("valid connect", func(t *testing.T) {
+		var eventType adminlog.EventType
+		err := json.Unmarshal([]byte(`"CONNECT"`), &eventType)
+		require.NoError(t, err)
+		assert.Equal(t, adminlog.Connect, eventType)
+	})
+
+	t.Run("valid disconnect", func(t *testing.T) {
+		var eventType adminlog.EventType
+		err := json.Unmarshal([]byte(`"DISCONNECT"`), &eventType)
+		require.NoError(t, err)
+		assert.Equal(t, adminlog.Disconnect, eventType)
+	})
+
+	t.Run("valid position update", func(t *testing.T) {
+		var eventType adminlog.EventType
+		err := json.Unmarshal([]byte(`"POSITION_UPDATE"`), &eventType)
+		require.NoError(t, err)
+		assert.Equal(t, adminlog.PositionUpdate, eventType)
+	})
+
+	t.Run("valid player hit player", func(t *testing.T) {
+		var eventType adminlog.EventType
+		err := json.Unmarshal([]byte(`"PLAYER_HIT_PLAYER"`), &eventType)
+		require.NoError(t, err)
+		assert.Equal(t, adminlog.PlayerHitPlayer, eventType)
+	})
+
+	t.Run("invalid event type", func(t *testing.T) {
+		var eventType adminlog.EventType
+		err := json.Unmarshal([]byte(`"INVALID"`), &eventType)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "invalid EventType")
+	})
+
+	t.Run("not a string", func(t *testing.T) {
+		var eventType adminlog.EventType
+		err := json.Unmarshal([]byte(`123`), &eventType)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "should be a string")
+	})
+
+	t.Run("invalid json", func(t *testing.T) {
+		var eventType adminlog.EventType
+		err := json.Unmarshal([]byte(`{invalid}`), &eventType)
+		require.Error(t, err)
+	})
+}
+
+func Test_EventType_MarshalJSON(t *testing.T) {
+	t.Run("marshal connect", func(t *testing.T) {
+		data, err := json.Marshal(adminlog.Connect)
+		require.NoError(t, err)
+		assert.Equal(t, `"CONNECT"`, string(data))
+	})
+
+	t.Run("marshal disconnect", func(t *testing.T) {
+		data, err := json.Marshal(adminlog.Disconnect)
+		require.NoError(t, err)
+		assert.Equal(t, `"DISCONNECT"`, string(data))
+	})
+
+	t.Run("marshal position update", func(t *testing.T) {
+		data, err := json.Marshal(adminlog.PositionUpdate)
+		require.NoError(t, err)
+		assert.Equal(t, `"POSITION_UPDATE"`, string(data))
+	})
+
+	t.Run("marshal player hit player", func(t *testing.T) {
+		data, err := json.Marshal(adminlog.PlayerHitPlayer)
+		require.NoError(t, err)
+		assert.Equal(t, `"PLAYER_HIT_PLAYER"`, string(data))
+	})
+}
+
+func Test_EventType_RoundTrip(t *testing.T) {
+	eventTypes := []adminlog.EventType{
+		adminlog.Connect,
+		adminlog.Disconnect,
+		adminlog.PositionUpdate,
+		adminlog.PlayerHitPlayer,
+	}
+
+	for _, original := range eventTypes {
+		t.Run(original.String(), func(t *testing.T) {
+			data, err := json.Marshal(original)
+			require.NoError(t, err)
+
+			var unmarshaled adminlog.EventType
+			err = json.Unmarshal(data, &unmarshaled)
+			require.NoError(t, err)
+
+			assert.Equal(t, original, unmarshaled)
+		})
+	}
 }

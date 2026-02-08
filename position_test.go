@@ -1,6 +1,7 @@
 package adminlog_test
 
 import (
+	"encoding/json"
 	"testing"
 
 	"github.com/jmhobbs/go-adminlog"
@@ -31,4 +32,23 @@ func Test_PositionFromParts(t *testing.T) {
 		_, err := adminlog.PositionFromParts("12.34", "56.78", "abc")
 		require.Error(t, err)
 	})
+}
+
+func Test_Position_JSON(t *testing.T) {
+	p := adminlog.Position{X: 1.23, Y: 4.56, Z: 7.89}
+	buf, err := json.Marshal(p)
+	require.NoError(t, err)
+	assert.Equal(t, `[1.23,4.56,7.89]`, string(buf))
+
+	err = json.Unmarshal([]byte(`[9.87,6.54,3.21]`), &p)
+	require.NoError(t, err)
+	assert.Equal(
+		t,
+		adminlog.Position{
+			X: 9.87,
+			Y: 6.54,
+			Z: 3.21,
+		},
+		p,
+	)
 }

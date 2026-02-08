@@ -1,6 +1,8 @@
 package adminlog
 
 import (
+	"encoding/json"
+	"fmt"
 	"regexp"
 	"strconv"
 	"strings"
@@ -15,15 +17,45 @@ const (
 	PlayerHitPlayer
 )
 
-type Event struct {
-	Type EventType
-	Time Time
-	Raw  string
+var eventTypeMap = map[EventType]string{
+	Connect:         "CONNECT",
+	Disconnect:      "DISCONNECT",
+	PositionUpdate:  "POSITION_UPDATE",
+	PlayerHitPlayer: "PLAYER_HIT_PLAYER",
+}
 
-	Connect         *ConnectEvent
-	Disconnect      *DisconnectEvent
-	PositionUpdate  *PositionUpdateEvent
-	PlayerHitPlayer *PlayerHitPlayerEvent
+func (t EventType) String() string {
+	return eventTypeMap[t]
+}
+
+func (t EventType) MarshalJSON() ([]byte, error) {
+	return json.Marshal(t.String())
+}
+
+func (t *EventType) UnmarshalJSON(data []byte) error {
+	var s string
+	if err := json.Unmarshal(data, &s); err != nil {
+		return fmt.Errorf("EventType should be a string, got %s", data)
+	}
+
+	for k, v := range eventTypeMap {
+		if v == s {
+			*t = k
+			return nil
+		}
+	}
+	return fmt.Errorf("invalid EventType: %s", s)
+}
+
+type Event struct {
+	Type EventType `json:"type"`
+	Time Time      `json:"time"`
+	Raw  string    `json:"raw"`
+
+	Connect         *ConnectEvent         `json:"connect,omitempty"`
+	Disconnect      *DisconnectEvent      `json:"disconnect,omitempty"`
+	PositionUpdate  *PositionUpdateEvent  `json:"position_update,omitempty"`
+	PlayerHitPlayer *PlayerHitPlayerEvent `json:"player_hit_player,omitempty"`
 }
 
 func (e *Event) ParseSubtype() error {

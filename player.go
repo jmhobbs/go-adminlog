@@ -1,6 +1,6 @@
 package adminlog
 
 type Player struct {
-	Name string
-	ID   string
+	Name string `json:"name"`
+	ID   string `json:"id"`
 }
